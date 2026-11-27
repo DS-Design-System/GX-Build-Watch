@@ -17,6 +17,32 @@ GeneXus 18 compila de una forma que es difícil de mirar desde afuera:
 
 La pregunta concreta que originó el programa fue: *¿qué está haciendo GeneXus cuando compila, y qué dejó abierto cuando terminó?*
 
+### El síntoma que lo disparó
+
+El caso concreto que llevó a escribirlo:
+
+**El IDE decía `Build success` y el build no se había hecho.**
+
+Los cambios no aparecían en la aplicación, o los binarios seguían viejos, sin un solo error en pantalla ni en el log. Todo en verde, y el resultado no estaba.
+
+El motivo eran procesos `MSBuild` o `dotnet` que habían quedado colgados de una compilación anterior. Seguían vivos, enganchados al build, y la compilación nueva no los reemplazaba. El IDE informaba éxito, pero el paso que tenía que ejecutarse no se ejecutaba: el proceso que debía hacerlo estaba ocupado por el anterior, que nunca terminó.
+
+Las dos salidas conocidas eran caras:
+
+| Salida | Costo |
+|---|---|
+| `Rebuild All` completo | regenera todo desde cero; minutos de espera para lograr algo que debía tomar segundos |
+| Cerrar el IDE | libera los procesos colgados, pero hay que volver a abrir la KB y retomar el trabajo |
+
+Ninguna de las dos atacaba la raíz, porque no había forma de **ver** que un proceso estaba colgado. En el Administrador de tareas un `MSBuild` trabado se ve igual que un nodo reutilizable sano: mismo nombre, mismo aspecto, vivos los dos.
+
+De ahí salen las dos columnas que responden justamente eso:
+
+- **`Working`** — un proceso vivo con 0 de CPU entre dos muestreos no está compilando, aunque el IDE diga que sí.
+- **`Seguían activos al terminar`** — un proceso `abierto en el build` que sigue vivo después del `Success` es el candidato a colgado, antes de que arruine la compilación siguiente.
+
+La diferencia entre "el IDE dijo que compiló" y "el proceso efectivamente trabajó" es lo que el programa pone en pantalla.
+
 Las herramientas habituales no la responden:
 
 | Alternativa | Por qué no alcanza |
