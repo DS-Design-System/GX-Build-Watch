@@ -937,6 +937,39 @@ def main(page: ft.Page) -> None:
     def cell(value: str, color: str | None = None, size: int = 11) -> ft.DataCell:
         return ft.DataCell(ft.Text(value=value or "", size=size, color=color))
 
+    def tag(value: str, color: str) -> ft.Control:
+        """Etiqueta rellena con el color del acento, legible en cualquier tema."""
+        return ft.Container(
+            content=ft.Text(
+                value,
+                size=10,
+                weight=ft.FontWeight.BOLD,
+                color=_readable_on(color),
+            ),
+            bgcolor=color,
+            padding=ft.Padding(9, 2, 9, 2),
+            border_radius=11,
+        )
+
+    def block(value: str, color: str) -> ft.Control:
+        """Celda resaltada: fondo pleno y claro, esquinas rectas, ocupa la celda."""
+        fondo = _mix(color, "#ffffff", 0.20)
+        return ft.Container(
+            content=ft.Text(
+                value,
+                size=10,
+                weight=ft.FontWeight.BOLD,
+                color=_readable_on(fondo),
+                text_align=ft.TextAlign.CENTER,
+            ),
+            bgcolor=fondo,
+            width=112,
+            height=27,
+            expand=True,
+            alignment=ft.Alignment.CENTER,
+            border_radius=0,
+        )
+
     def do_kill(event: dict) -> None:
         page.pop_dialog()
         result = kill_process(event["pid"], event.get("started_ts", 0.0))
@@ -1048,10 +1081,11 @@ def main(page: ft.Page) -> None:
                         cell(event["duration"], theme["text"]),
                         cell(event["cpu"], theme["text"]),
                         cell(event["kb"], theme["muted"]),
-                        cell("activo", theme["ok"]),
-                        cell(
-                            "working" if event["busy"] else "no working",
-                            theme["ok"] if event["busy"] else theme["muted"],
+                        ft.DataCell(tag("activo", theme["ok"])),
+                        ft.DataCell(
+                            tag("working", theme["info"])
+                            if event["busy"]
+                            else block("no working", theme["err"])
                         ),
                     ]
                 )
