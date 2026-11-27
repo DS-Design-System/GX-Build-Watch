@@ -33,7 +33,7 @@ if not ensure_requirements():
 import flet as ft
 import psutil
 
-from monitor import DEFAULT_CONFIG, Monitor
+from monitor import DEFAULT_CONFIG, Monitor, kill_process
 
 BASE_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = BASE_DIR / "config.json"
@@ -487,7 +487,7 @@ def main(page: ft.Page) -> None:
     def columns_survivors() -> list[ft.DataColumn]:
         return [
             ft.DataColumn(ft.Text(name, size=11, color=theme["muted"]))
-            for name in ("Proceso", "PID", "CPU s", "KB", "Origen")
+            for name in ("Proceso", "PID", "CPU s", "KB", "Origen", "")
         ]
 
     events_table = ft.DataTable(
@@ -937,6 +937,68 @@ def main(page: ft.Page) -> None:
     def cell(value: str, color: str | None = None, size: int = 11) -> ft.DataCell:
         return ft.DataCell(ft.Text(value=value or "", size=size, color=color))
 
+    def do_kill(event: dict) -> None:
+        page.pop_dialog()
+        result = kill_process(event["pid"], event.get("started_ts", 0.0))
+        status_detail.value = f"{event['name']} ({event['pid']}): {result}"
+        state["signature"] = ""
+        page.update()
+
+    def ask_kill(event: dict) -> None:
+        page.show_dialog(
+            ft.AlertDialog(
+                title=ft.Text("Terminar proceso", size=15, color=theme["text"]),
+                content=ft.Column(
+                    controls=[
+                        ft.Text(
+                            f"{event['name']}  —  PID {event['pid']}",
+                            size=12,
+                            weight=ft.FontWeight.BOLD,
+                            color=theme["text"],
+                        ),
+                        ft.Text(
+                            "Se cierra el proceso ahora. Lo que estuviera haciendo "
+                            "a medias se pierde.",
+                            size=11,
+                            color=theme["muted"],
+                        ),
+                    ],
+                    spacing=8,
+                    tight=True,
+                ),
+                actions=[
+                    ft.TextButton(
+                        "Cancelar",
+                        on_click=lambda _e: page.pop_dialog(),
+                        style=ft.ButtonStyle(color=theme["muted"]),
+                    ),
+                    ft.FilledButton(
+                        "Terminar",
+                        on_click=lambda _e: do_kill(event),
+                        style=ft.ButtonStyle(
+                            bgcolor=theme["err"], color=theme["on_accent"]
+                        ),
+                    ),
+                ],
+                bgcolor=theme["panel"],
+                shape=ft.RoundedRectangleBorder(radius=14),
+            )
+        )
+
+    def accion_celda(event: dict) -> ft.Control:
+        # Los que ya existían antes del build son los permanentes de la
+        # instalación (el IDE, su daemon de MSBuild): no se ofrecen.
+        if event["preexisting"]:
+            return ft.Container()
+        return ft.IconButton(
+            icon=ft.Icons.CLOSE,
+            icon_size=14,
+            icon_color=theme["err"],
+            tooltip="Terminar este proceso",
+            style=ft.ButtonStyle(padding=2),
+            on_click=lambda _e, ev=event: ask_kill(ev),
+        )
+
     def render(data: dict) -> None:
         sync_start_button()
         run = data["run"]
@@ -1006,6 +1068,7 @@ def main(page: ft.Page) -> None:
                             "previo al build" if event["preexisting"] else "abierto en el build",
                             theme["muted"] if event["preexisting"] else theme["warn"],
                         ),
+                        ft.DataCell(accion_celda(event)),
                     ]
                 )
                 for event in live_survivors

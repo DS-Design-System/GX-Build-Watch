@@ -125,6 +125,39 @@ def _fmt_duration(seconds: float | None) -> str:
     return f"{m}:{s:02d}"
 
 
+def kill_process(pid: int, expected_start: float = 0.0) -> str:
+    """Termina un proceso verificando antes que sea el mismo que se observó.
+
+    El PID solo no identifica: si el proceso original murió y Windows reusó el
+    número, mataríamos otro. Por eso se compara `create_time` contra el que
+    registró el monitor. Devuelve un texto listo para mostrar.
+    """
+    try:
+        proc = psutil.Process(pid)
+    except psutil.NoSuchProcess:
+        return "ya no existía"
+    except psutil.AccessDenied:
+        return "sin permisos"
+
+    if expected_start:
+        try:
+            if abs(proc.create_time() - expected_start) > 1.0:
+                return "el PID ahora es de otro proceso; no se tocó"
+        except psutil.Error:
+            pass
+
+    try:
+        proc.kill()
+        proc.wait(timeout=3)
+    except psutil.NoSuchProcess:
+        return "ya no existía"
+    except psutil.TimeoutExpired:
+        return "no terminó en 3 s"
+    except psutil.AccessDenied:
+        return "sin permisos"
+    return "terminado"
+
+
 def _kb_hint(cmdline: str, kb_path: str) -> str:
     """Devuelve el nombre corto de la KB a la que pertenece el proceso."""
     if not cmdline:
@@ -509,6 +542,7 @@ class Monitor:
             "pid": event.pid,
             "name": event.name,
             "start": _fmt_hms(event.started),
+            "started_ts": event.started.timestamp() if event.started else 0.0,
             "end": _fmt_hms(event.ended),
             "duration": _fmt_duration(event.duration),
             "cpu": f"{event.cpu_used:.1f}",

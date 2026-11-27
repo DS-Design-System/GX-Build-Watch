@@ -85,6 +85,8 @@ La foto de lo que estaba vivo en el instante en que la acción cerró.
 
 Esta tabla es la que sirve para detectar residuos: un proceso `abierto en el build` que sigue vivo después de que GeneXus terminó es, casi siempre, algo que quedó colgado. Los `previo al build` son los permanentes de la instalación (el IDE, su daemon de MSBuild, los nodos reutilizables).
 
+Cada fila `abierto en el build` trae un botón en la última columna para **terminar ese proceso**. No aparece en las filas `previo al build`: esos son los permanentes, y matarlos deja la instalación a medias.
+
 ---
 
 ## La configuración recomendada de GeneXus, y por qué
@@ -150,7 +152,7 @@ o
 python main.py
 ```
 
-La ventana arranca **detenida**. El botón dice `Iniciar` y no se lee ninguna fuente hasta que lo aprietes.
+La ventana arranca **detenida** y con los dos campos de ruta **vacíos**: el programa no trae ninguna KB ni ningún log predefinido.
 
 1. **Elegí la KB**: botón de carpeta al lado del campo `KB` → selector de carpetas.
 2. **Elegí el log**: botón de carpeta al lado de `Log de build` → selector de archivos, filtrado a `.log` y `.txt`. Apuntá a `OutputLogs\Build.log`.
@@ -159,7 +161,7 @@ La ventana arranca **detenida**. El botón dice `Iniciar` y no se lee ninguna fu
 5. En GeneXus, ejecutá `Build`, `Rebuild All`, `Build with this only` o `F5`.
 6. Mirá las dos tablas.
 
-Las rutas quedan guardadas: la próxima vez aparecen cargadas, pero el monitor sigue arrancando detenido.
+Las rutas quedan guardadas al aplicar: la próxima vez aparecen cargadas, pero el monitor sigue arrancando detenido. Si elegís una ruta y cerrás sin aplicarla, se pierde.
 
 ---
 
@@ -197,6 +199,15 @@ Como el marcador final puede llegar antes que las últimas escrituras, la acció
 | **Icono de disquete** (encabezado) | Guarda el informe en `reports\` y lo abre. |
 | **Icono de paleta** (encabezado) | Elige el color de fondo entre 8 opciones. |
 | **Icono de información** (encabezado) | Ficha del programa: nombre, versión, desarrollador y qué hace. |
+| **Botón de cada fila** (tabla de residuos) | Termina ese proceso. Solo aparece en filas `abierto en el build`. |
+
+### Paleta y contraste
+
+Ocho fondos: Blanco, Gris claro, Crema, Celeste, Grafito, Azul noche, Nord y Verde profundo.
+
+Al cambiar el fondo no se elige el color de la letra a mano: se calcula la luminancia del fondo y se usa negro (`#111827`) o blanco, el que dé mayor contraste. Los acentos (`ok`, `err`, `info`, `warn`) también cambian de variante: tonos oscuros sobre fondos claros y claros sobre fondos oscuros. Las relaciones medidas van de 12.5:1 a 17.9:1 en el texto principal.
+
+La elección se guarda en `bg_color` y se aplica al arrancar.
 
 ---
 
@@ -243,8 +254,74 @@ Si agregás `^GxWebStartup$`, también se sigue la aplicación web que lanza F5.
 - **Sigue nombres, no causalidad.** Un proceso entra en la tabla porque su nombre coincide con un patrón y está vivo, no porque GeneXus lo haya lanzado. La columna `Origen` ayuda, pero un proceso colgado de un build anterior figura como `previo al build`.
 - **La foto de "Seguían activos" es del momento de cierre.** Si después uno de esos procesos muere, sale de la tabla pero sigue en `run.survivors` y en el informe.
 - **No ve lo que no coincide con los patrones.** La app lanzada con F5 se llama `GxWebStartup` y no está en la lista por defecto.
-- **Solo lectura.** No lanza builds, no mata procesos, no modifica la KB ni el log.
+- **No lanza builds ni toca la KB ni el log.** La única escritura sobre el sistema es el botón de terminar proceso de la tabla de residuos: solo se ofrece en filas `abierto en el build`, pide confirmación, y antes de matar compara el `create_time` con el que registró el monitor, para no alcanzar a un proceso distinto si Windows reutilizó el PID.
 - **Windows.** El icono de la ventana se estampa por Win32 porque Flet 1.1.2 no aplica `page.window.icon` al marco.
+
+---
+
+## Referencias
+
+Búsqueda hecha sobre este problema antes de escribir el programa. **No existe un reporte público del síntoma exacto** —"GeneXus informa Build success y en realidad no compiló"— pero sí están documentadas las piezas que lo explican, y las soluciones que se proponen en otros entornos coinciden con lo que terminamos configurando.
+
+### Por qué el IDE puede reportar éxito sin haber compilado
+
+**GeneXus — Build All/Rebuild All** ([page 5691](https://docs.genexus.com/en/wiki?5691,Build+All/Rebuild+All))
+
+La tabla de pasos del build dice, para Specify, Generate y Compile:
+
+> *This step does not stop on errors*
+
+Los pasos posteriores al guardado y la reorganización **no abortan ante error**. Un fallo de compilación queda registrado pero el proceso continúa, y el IDE puede terminar informando éxito.
+
+La misma página confirma el efecto del workaround: `Build All` *"specify only objects that have changed"*, `Rebuild All` *"force the specification of all objects"*.
+
+### Por qué hay procesos MSBuild y dotnet de por medio
+
+**GeneXus — Compile using MSBuild instead of CSC** ([page 42661](https://docs.genexus.com/en/wiki?42661,Compile+using+MSBuild+instead+of+CSC))
+
+> *Enhanced build & compile performance thanks to parallel compilation.*
+> *MSBuild options property: contains the flags that are passed as parameters to msbuild.exe.*
+> *`-m` => To compile in parallel using all the processors available.*
+
+El generador .NET *"already uses this mechanism as the only one suitable"*. De ahí salen los `MSBuild.exe` y `dotnet.exe` que el programa sigue.
+
+### El reporte más cercano, específico de GeneXus
+
+**[Concurrent Access Issue during .NET Build in KB with GeneXus 18 Upgrade 5](https://stackoverflow.com/questions/77091121/)** (Stack Overflow)
+
+KB .NET chica, con GAM, y en `build all` de forma intermitente:
+
+> `error MSB4018: System.IO.IOException: The process cannot access the file '...\web\bin\Microsoft.Identity.Client.dll' because it is being used by another process`
+> *Repeating the 'build all' operation sometimes resolves the error temporarily. It feels like there's some concurrency issue with multiple dotnet tasks being run by Genexus.*
+
+**Respuesta aceptada:**
+
+> *You could try changing parallel compilation to serial using parameter `/m:1`*
+
+### La raíz en MSBuild: nodos que sobreviven al build
+
+| Fuente | Qué reporta |
+|---|---|
+| [SO 13510465 — "The mystery of stuck inactive msbuild.exe processes, locked DLLs"](https://stackoverflow.com/questions/13510465/) | Los nodos de `-m` quedan vivos tras el build y se reutilizan; causan DLLs bloqueadas. **Fix: `set MSBUILDDISABLENODEREUSE=1` o `/m:4 /nr:false`** |
+| [SO 79254571 — "Multiple MSBuild leftover processes"](https://stackoverflow.com/questions/79254571/) | Procesos sobrantes; propone `taskkill /F /im msbuild.exe` o desactivar node reuse |
+| [Disabling MSBuild Node Reuse to Avoid File Locking Issues](https://awakecoding.com/posts/disabling-msbuild-node-reuse-to-avoid-file-locking-issues/) | Procesos .NET que bloquean los binarios; `MSBUILDDISABLENODEREUSE` corrige fallos esporádicos |
+| [Developer Community — "Build Fail: MSBuild spawns dozens of new processes"](https://developercommunity.visualstudio.com/t/Build-Fail-MSBuild-spawns-dozens-of-new-processes/856701) | "Build failed" sin información, con decenas de procesos MSBuild vivos |
+| [dotnet/msbuild#2269](https://github.com/dotnet/msbuild/issues/2269) | El build termina en segundos pero el proceso tarda diez minutos en salir |
+| [dotnet/sdk#40930](https://github.com/dotnet/sdk/issues/40930) | Aun con `--nodereuse:false` queda un `dotnet.exe` vivo |
+
+### Qué está documentado y qué es inferencia
+
+| Afirmación | Estado |
+|---|---|
+| Los pasos de Specify/Generate/Compile no abortan ante error | **Documentado** (page 5691) |
+| El generador .NET compila con MSBuild en paralelo por defecto | **Documentado** (page 42661) |
+| Un archivo bloqueado por otro proceso hace fallar el build en una KB GeneXus 18 | **Documentado** (SO 77091121) |
+| Desactivar la reutilización de nodos evita bloqueos y procesos sobrantes en MSBuild | **Documentado** (SO 13510465 y otros) |
+| Que `Concurrent Generation = False` equivalga a `-m:1` | **Inferencia** — no hay documentación pública que lo mapee |
+| Que `Close Generator` / `Close Specifier` correspondan a `/nr:false` | **Inferencia** — no hay documentación pública de esas propiedades |
+| Que esta configuración elimine el síntoma "success sin compilar" | **Inferencia** — es la hipótesis de trabajo, y es lo que el programa permite verificar |
+
+Un dato accionable que salió de la búsqueda: si `Concurrent Generation = False` no alcanzara, la doc indica que los flags de MSBuild se pueden fijar a mano en la propiedad **MSBuild options**, agregando `/nr:false` explícito.
 
 ---
 
@@ -262,6 +339,7 @@ gxbuildwatch\
 ├── gxbuildwatch.png     # icono del programa y del encabezado
 ├── gxbuildwatch.ico     # mismo icono, para el marco de la ventana
 ├── LICENSE              # MIT
+├── .gitignore
 └── README.md
 ```
 
