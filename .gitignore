@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Flet / empaquetado
+build/
+dist/
+
+# Informes que genera la ventana (Guardar informe)
+reports/
+
+# Configuración local: guarda rutas absolutas de esta máquina
+config.json
+config.json.bak
+
+# Editores
+.vscode/
+.idea/
+*.swp
+
+# Temporales y logs
+*.log
+*.bak
